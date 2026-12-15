@@ -74,7 +74,8 @@
     if (!items.length) { wrap.append(el('span', { class: 'chip ok' }, 'No metadata found')); return wrap; }
     const gps = items.find((i) => i.name === 'GPS location' || i.name === 'GPS data');
     if (gps) wrap.append(el('span', { class: 'chip high' }, 'GPS location'));
-    const rest = items.filter((i) => i !== gps);
+    if (items.some((i) => i.ai)) wrap.append(el('span', { class: 'chip ai' }, 'AI tags'));
+    const rest = items.filter((i) => i !== gps && !i.ai);
     const counts = { high: 0, med: 0, low: 0 };
     for (const i of rest) counts[i.risk]++;
     for (const r of ['high', 'med', 'low']) if (counts[r]) wrap.append(el('span', { class: 'chip ' + r }, counts[r] + ' ' + RISK_LABEL[r].toLowerCase()));
@@ -92,7 +93,7 @@
     const rows = e.before.items.map((i) => {
       const gone = isRemoved(e, i);
       return el('tr', null,
-        el('td', null, i.name, el('div', { class: 'src' }, i.source)),
+        el('td', null, i.name, el('div', { class: 'src' }, i.source, i.ai ? el('span', { class: 'aitag' }, 'AI') : null)),
         el('td', null, i.value),
         el('td', { class: gone ? 'gone' : 'kept' }, gone ? 'Removed' : 'Kept'));
     });

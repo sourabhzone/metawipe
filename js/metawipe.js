@@ -30,6 +30,12 @@
   const clean = (s) => s.replace(/[\u0000-\u001f]+/g, ' ').trim();
   const kb = (n) => (n < 1024 ? n + ' B' : (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB');
 
+  // ---------- AI-provenance detection ----------
+  // Generator names / markers found in EXIF, XMP, PNG text and comments.
+  const AI_RE = /trainedAlgorithmicMedia|compositeSynthetic|algorithmicMedia|c2pa|contentcredentials|midjourney|dall[\s·.\-]?e|openai|stable[\s_-]?diffusion|sdxl|comfyui|automatic1111|invokeai|novelai|firefly|leonardo\.?ai|ideogram|imagen|gemini|nano[\s-]?banana|flux|runway|sora|dreamstudio|civitai|synthid|ai[\s-]generated|generated (?:by|with) ai/i;
+  const AI_KEYS = new Set(['parameters', 'prompt', 'workflow', 'invokeai_metadata', 'invokeai_graph', 'sd-metadata', 'dream', 'generation_data', 'negative_prompt', 'seed']);
+  const isAI = (s) => AI_RE.test(s);
+
   function detectType(u8) {
     if (u8.length > 3 && u8[0] === 0xff && u8[1] === 0xd8 && u8[2] === 0xff) return 'jpeg';
     if (u8.length > 8 && u32be(u8, 0) === 0x89504e47 && u32be(u8, 4) === 0x0d0a1a0a) return 'png';
@@ -164,7 +170,7 @@
       items.push({ source: 'EXIF', name: 'Orientation', value: ex.fields[0].value, risk: 'low', benign: true });
       return;
     }
-    for (const f of ex.fields) items.push({ source: 'EXIF', name: f.name, value: f.value, risk: f.risk });
+    for (const f of ex.fields) items.push({ source: 'EXIF', name: f.name, value: f.value, risk: f.risk, ai: isAI(f.value) || undefined });
     if (ex.thumbnail) items.push({ source: 'EXIF', name: 'Embedded thumbnail', value: 'preview image of the original', risk: 'med' });
     if (ex.other) items.push({ source: 'EXIF', name: 'Other technical tags', value: ex.other + ' tags', risk: 'low' });
   }
@@ -218,11 +224,14 @@
         if (!exif) exif = ex;
         exifItems(ex, items);
       } else if (m === 0xe1 && startsWith(u8, d, 'http://ns.adobe.com/')) {
-        items.push({ source: 'XMP', name: 'XMP packet', value: kb(g.e - g.s) + ' (editing history, authorship, keywords)', risk: 'med' });
+        const ai = isAI(ascii(u8, d, g.e - d));
+        items.push({ source: 'XMP', name: 'XMP packet', value: kb(g.e - g.s) + (ai ? ' · contains AI-generation markers' : ' (editing history, authorship, keywords)'), risk: ai ? 'high' : 'med', ai: ai || undefined });
+      } else if (m === 0xeb && /jumb|c2pa/i.test(ascii(u8, d, 48))) {
+        items.push({ source: 'C2PA', name: 'Content Credentials (C2PA)', value: kb(g.e - g.s) + ' signed provenance manifest', risk: 'high', ai: true });
       } else if (m === 0xed) {
         items.push({ source: 'IPTC', name: 'Photoshop / IPTC block', value: kb(g.e - g.s) + ' (captions, credits, keywords)', risk: 'med' });
       } else if (m === 0xfe) {
-        items.push({ source: 'Comment', name: 'JPEG comment', value: clip(clean(ascii(u8, d, g.e - d))), risk: 'med' });
+        { const txt = ascii(u8, d, g.e - d); items.push({ source: 'Comment', name: 'JPEG comment', value: clip(clean(txt)), risk: 'med', ai: isAI(txt) || undefined }); }
       } else if (m === 0xe2 && startsWith(u8, d, 'ICC_PROFILE\0')) {
         items.push({ source: 'ICC', name: 'Color profile', value: kb(g.e - g.s), risk: 'low', benign: true, optional: true });
       } else if (m === 0xe2 && startsWith(u8, d, 'MPF\0')) {
@@ -302,7 +311,9 @@
       if (t === 'tEXt') {
         const z = u8.indexOf(0, c.ds);
         const key = ascii(u8, c.ds, Math.min(z < 0 ? 0 : z - c.ds, 80));
-        items.push({ source: 'PNG text', name: key || 'Text', value: clip(clean(ascii(u8, z + 1, c.de - z - 1))), risk: 'med' });
+        const val = ascii(u8, z + 1, c.de - z - 1);
+        const ai = AI_KEYS.has(key.toLowerCase()) || isAI(key + ' ' + val);
+        items.push({ source: 'PNG text', name: key || 'Text', value: ai ? 'AI generation data · ' + clip(clean(val), 60) : clip(clean(val)), risk: ai ? 'high' : 'med', ai: ai || undefined });
       } else if (t === 'zTXt') {
         const z = u8.indexOf(0, c.ds);
         items.push({ source: 'PNG text', name: ascii(u8, c.ds, Math.min(z < 0 ? 0 : z - c.ds, 80)) || 'Text', value: 'compressed text', risk: 'med' });
@@ -310,7 +321,10 @@
         const z = u8.indexOf(0, c.ds);
         const key = ascii(u8, c.ds, Math.min(z < 0 ? 0 : z - c.ds, 80)) || 'Text';
         const isXmp = key === 'XML:com.adobe.xmp';
-        items.push({ source: isXmp ? 'XMP' : 'PNG text', name: isXmp ? 'XMP packet' : key, value: kb(c.de - c.ds), risk: 'med' });
+        const ai = AI_KEYS.has(key.toLowerCase()) || isAI(ascii(u8, c.ds, c.de - c.ds));
+        items.push({ source: isXmp ? 'XMP' : 'PNG text', name: isXmp ? 'XMP packet' : key, value: kb(c.de - c.ds) + (ai ? ' · contains AI-generation markers' : ''), risk: ai ? 'high' : 'med', ai: ai || undefined });
+      } else if (t === 'caBX') {
+        items.push({ source: 'C2PA', name: 'Content Credentials (C2PA)', value: kb(c.de - c.ds) + ' signed provenance manifest', risk: 'high', ai: true });
       } else if (t === 'eXIf') {
         const ex = parseExif(u8, c.ds, c.de);
         if (!exif) exif = ex;
@@ -361,7 +375,10 @@
         if (!exif) exif = ex;
         exifItems(ex, items);
       } else if (c.type === 'XMP ') {
-        items.push({ source: 'XMP', name: 'XMP packet', value: kb(c.de - c.ds), risk: 'med' });
+        const ai = isAI(ascii(u8, c.ds, c.de - c.ds));
+        items.push({ source: 'XMP', name: 'XMP packet', value: kb(c.de - c.ds) + (ai ? ' · contains AI-generation markers' : ''), risk: ai ? 'high' : 'med', ai: ai || undefined });
+      } else if (c.type === 'C2PA') {
+        items.push({ source: 'C2PA', name: 'Content Credentials (C2PA)', value: kb(c.de - c.ds) + ' signed provenance manifest', risk: 'high', ai: true });
       } else if (c.type === 'ICCP') {
         items.push({ source: 'ICC', name: 'Color profile', value: kb(c.de - c.ds), risk: 'low', benign: true, optional: true });
       }

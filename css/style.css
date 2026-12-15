@@ -104,6 +104,7 @@ kbd { font: inherit; font-size: .78em; padding: 1px 6px; border-radius: 6px; bac
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 99px; font-size: .74rem; font-weight: 600; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); }
 .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip.high { color: var(--bad); } .chip.med { color: var(--warn); } .chip.low { color: var(--muted); } .chip.ok { color: var(--ok); }
+.chip.ai { color: #c084fc; background: color-mix(in srgb, #a855f7 14%, transparent); }
 .chip.ok { background: color-mix(in srgb, var(--ok) 12%, transparent); }
 .side { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
 .side .btns { display: flex; gap: 6px; }
@@ -126,6 +127,7 @@ details.more summary:hover { color: var(--text); }
 .tbl td:nth-child(2) { word-break: break-word; font-variant-numeric: tabular-nums; }
 .tbl td:last-child { width: 1%; white-space: nowrap; text-align: right; }
 .tbl .src { font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); opacity: .8; }
+.aitag { margin-left: 6px; padding: 0 6px; border-radius: 6px; font-size: .62rem; font-weight: 700; color: #fff; background: linear-gradient(135deg, #a855f7, #6366f1); vertical-align: 1px; }
 .tbl-wrap { max-height: 320px; overflow: auto; }
 .tbl .gone { color: var(--ok); font-weight: 600; }
 .tbl .kept { color: var(--muted); }
