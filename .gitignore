@@ -1,0 +1,4 @@
+node_modules/
+fixtures/
+*.zip
+.DS_Store
